@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Analisi video veicoli</title>
+<meta name="claude:search" content="Strumento web che cerca veicoli per aspetto (ad esempio un furgone bianco) in video di videosorveglianza a bassa qualità. Funziona interamente nel browser: il video non viene caricato su nessun server. Usa rilevamento oggetti e CLIP, mostra candidati ordinati con miniature e orari.">
+<style>
+:root{--bg:#fafafa;--fg:#1d1f23;--card:#fff;--bd:#d8dbe0;--accent:#1a5fb4;--accent-fg:#fff;--warn:#fff3cd;--warnbd:#e0c36a;--mut:#667}
+@media (prefers-color-scheme:dark){:root{--bg:#15171b;--fg:#e8eaed;--card:#1e2126;--bd:#373c45;--accent:#6aa9ff;--accent-fg:#0b1220;--warn:#3a3318;--warnbd:#7a6a2a;--mut:#9aa3ad}}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg);line-height:1.45}
+main{max-width:980px;margin:0 auto}
+h1{margin:0 0 4px;font-size:1.6rem}
+.sub{color:var(--mut);margin:0 0 16px}
+.warn{background:var(--warn);border:1px solid var(--warnbd);padding:10px 12px;border-radius:8px;margin:12px 0}
+.panel{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+label{display:block;font-size:.85rem;color:var(--mut);margin-bottom:3px}
+input,select,button{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:7px 9px;width:100%}
+input[type=checkbox]{width:auto}
+.chk{display:flex;gap:8px;align-items:center;font-size:.9rem;color:var(--fg);margin:0}
+button.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);font-weight:600;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
+.row{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+.row button{width:auto;min-width:140px}
+progress{width:100%;height:14px;margin-top:10px}
+#status{margin-top:8px;font-size:.9rem;color:var(--mut);min-height:1.3em}
+video{max-width:100%;max-height:260px;border-radius:8px;margin-top:10px;background:#000}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:12px;margin:12px 0;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.card .imgs{display:flex;gap:6px;flex-wrap:wrap}
+.card img{height:110px;border-radius:4px}
+.meta{font-size:.92rem}
+.hint{font-size:.8rem;color:var(--mut);margin-top:4px}
+details{margin-top:12px}
+code{background:var(--bg);padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<main>
+<h1>Analisi video veicoli</h1>
+<p class="sub">Cerca un veicolo per aspetto (ad esempio “furgone bianco”) anche quando la targa non si legge.</p>
+
+<div class="warn"><b>Privacy:</b> il video resta sul tuo computer, non viene caricato su nessun server.
+Solo i modelli di intelligenza artificiale vengono scaricati la prima volta.<br>
+<b>Attenzione:</b> i risultati sono <b>candidati probabilistici</b>, non identificazioni. Ogni risultato va verificato a occhio sul video originale.</div>
+
+<section class="panel">
+  <div class="grid">
+    <div style="grid-column:1/-1">
+      <label for="file">Video (mp4, webm, mov)</label>
+      <input type="file" id="file" accept="video/*">
+    </div>
+    <div>
+      <label for="type">Tipo di veicolo</label>
+      <select id="type">
+        <option value="van" selected>Furgone (van)</option>
+        <option value="car">Auto (car)</option>
+        <option value="pickup truck">Pick-up</option>
+        <option value="truck">Camion (truck)</option>
+        <option value="minibus">Minibus</option>
+        <option value="bus">Autobus (bus)</option>
+        <option value="motorcycle">Moto (motorcycle)</option>
+      </select>
+    </div>
+    <div>
+      <label for="color">Colore</label>
+      <select id="color">
+        <option value="">Qualsiasi</option>
+        <option value="white" selected>Bianco (white)</option>
+        <option value="black">Nero (black)</option>
+        <option value="gray">Grigio (gray)</option>
+        <option value="red">Rosso (red)</option>
+        <option value="blue">Blu (blue)</option>
+        <option value="green">Verde (green)</option>
+        <option value="yellow">Giallo (yellow)</option>
+        <option value="orange">Arancione (orange)</option>
+        <option value="brown">Marrone (brown)</option>
+      </select>
+    </div>
+    <div style="grid-column:1/-1">
+      <label for="custom">Oppure descrizione libera in inglese (sostituisce tipo e colore)</label>
+      <input id="custom" placeholder="es. a white van with a roof rack">
+    </div>
+  </div>
+
+  <details>
+    <summary>Impostazioni avanzate</summary>
+    <div class="grid" style="margin-top:10px">
+      <div><label for="interval">Un fotogramma ogni (secondi)</label><input id="interval" type="number" min="0.1" step="0.1" value="0.5"></div>
+      <div><label for="thr">Soglia rilevamento (0–1)</label><input id="thr" type="number" min="0.05" max="0.95" step="0.05" value="0.3"></div>
+      <div><label for="minsize">Lato minimo veicolo (pixel)</label><input id="minsize" type="number" min="8" value="24"></div>
+      <div><label for="minframes">Minimo fotogrammi per traccia</label><input id="minframes" type="number" min="1" value="2"></div>
+      <div><label for="roitop">Ignora la fascia alta del fotogramma (%)</label><input id="roitop" type="number" min="0" max="90" value="0"></div>
+      <div><label for="maxres">Larghezza massima analisi (pixel)</label><input id="maxres" type="number" min="320" step="80" value="960"></div>
+      <div><label for="start">Ora del primo fotogramma (facoltativa)</label><input id="start" type="datetime-local" step="1"></div>
+      <div><label for="top">Quanti candidati mostrare</label><input id="top" type="number" min="1" value="20"></div>
+      <div style="grid-column:1/-1">
+        <label class="chk"><input type="checkbox" id="gpu"> Usa la GPU del browser (WebGPU, sperimentale)</label>
+        <label class="chk" style="margin-top:6px"><input type="checkbox" id="usecolor" checked> Penalizza le tracce con colore diverso da quello scelto (non usare con telecamere notturne a infrarossi)</label>
+        <label class="chk" style="margin-top:6px"><input type="checkbox" id="dohash" checked> Calcola l’impronta SHA-256 del video (catena di custodia)</label>
+      </div>
+    </div>
+  </details>
+
+  <div class="row">
+    <button class="primary" id="go" disabled>Avvia analisi</button>
+    <button id="stop" disabled>Interrompi</button>
+  </div>
+  <progress id="bar" value="0" max="1" hidden></progress>
+  <div id="status">Scegli un video per iniziare.</div>
+  <video id="vid" muted playsinline preload="auto" hidden></video>
+</section>
+
+<section id="out" hidden>
+  <h2>Candidati</h2>
+  <div id="summary" class="hint"></div>
+  <div class="row"><button id="csv">Scarica CSV</button></div>
+  <div id="cards"></div>
+</section>
+
+<p class="hint">Consiglio: per prime prove usa clip brevi (1–3 minuti). Per filmati lunghi è più adatta la versione Python del progetto.
+Il primo avvio scarica circa 150 MB di modelli, poi restano in cache nel browser.</p>
+</main>
+
+<script type="module">
+import { pipeline, env } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.2";
+env.allowLocalModels = false;
+
+const $ = (id) => document.getElementById(id);
+const VEHICLES = new Set(["car", "truck", "bus", "motorcycle"]);
+const NEGATIVES = ["a car", "a sedan", "an SUV", "a pickup truck", "a delivery van",
+  "a truck", "a bus", "a motorcycle", "a minibus"];
+
+let detector = null, classifier = null, loadedGpu = null;
+let stopFlag = false, lastRows = [];
+
+$("file").addEventListener("change", () => {
+  const f = $("file").files[0];
+  $("go").disabled = !f;
+  if (f) {
+    const v = $("vid");
+    v.src = URL.createObjectURL(f);
+    v.hidden = false;
+    setStatus("Video pronto: " + f.name);
+  }
+});
+$("stop").addEventListener("click", () => { stopFlag = true; });
+$("go").addEventListener("click", run);
+$("csv").addEventListener("click", downloadCsv);
+
+function setStatus(t) { $("status").textContent = t; }
+
+/* ---------- utilità immagine ---------- */
+function sharpness(canvas) {
+  const s = Math.min(1, 96 / Math.max(canvas.width, canvas.height));
+  const w = Math.max(3, Math.round(canvas.width * s)), h = Math.max(3, Math.round(canvas.height * s));
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const x = c.getContext("2d", { willReadFrequently: true });
+  x.drawImage(canvas, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data;
+  const g = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) g[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+  let sum = 0, sum2 = 0, n = 0;
+  for (let yy = 1; yy < h - 1; yy++) for (let xx = 1; xx < w - 1; xx++) {
+    const i = yy * w + xx;
+    const l = g[i - 1] + g[i + 1] + g[i - w] + g[i + w] - 4 * g[i];
+    sum += l; sum2 += l * l; n++;
+  }
+  return n ? sum2 / n - (sum / n) ** 2 : 0;
+}
+function quality(canvas) {
+  return Math.sqrt(canvas.width * canvas.height) * (1 + Math.log1p(sharpness(canvas)));
+}
+function median(a) { const b = Float32Array.from(a).sort(); return b[Math.floor(b.length / 2)]; }
+function classifyColor(canvas) {
+  const w = canvas.width, h = canvas.height;
+  const sx = Math.floor(w * 0.15), sy = Math.floor(h * 0.35);
+  const cw = Math.max(1, Math.floor(w * 0.7)), ch = Math.max(1, Math.floor(h * 0.55));
+  const c = document.createElement("canvas"); c.width = Math.min(cw, 48); c.height = Math.min(ch, 48);
+  const x = c.getContext("2d", { willReadFrequently: true });
+  x.drawImage(canvas, sx, sy, cw, ch, 0, 0, c.width, c.height);
+  const d = x.getImageData(0, 0, c.width, c.height).data;
+  const H = [], S = [], V = [];
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), df = mx - mn;
+    let hh = 0;
+    if (df > 0) {
+      if (mx === r) hh = 60 * (((g - b) / df) % 6);
+      else if (mx === g) hh = 60 * ((b - r) / df + 2);
+      else hh = 60 * ((r - g) / df + 4);
+      if (hh < 0) hh += 360;
+    }
+    H.push(hh); S.push(mx === 0 ? 0 : (df / mx) * 255); V.push(mx * 255);
+  }
+  const hue = median(H), sat = median(S), val = median(V);
+  if (val < 50) return "black";
+  if (sat < 45) return val > 165 ? "white" : (val > 95 ? "gray" : "black");
+  if (hue < 12 || hue >= 340) return "red";
+  if (hue < 40) return val < 140 ? "brown" : "orange";
+  if (hue < 70) return "yellow";
+  if (hue < 165) return "green";
+  if (hue < 255) return "blue";
+  return "purple";
+}
+function prepared(canvas, minSide = 160) {
+  const s = Math.max(1, minSide / Math.min(canvas.width, canvas.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(canvas.width * s); c.height = Math.round(canvas.height * s);
+  const x = c.getContext("2d");
+  x.imageSmoothingQuality = "high";
+  x.drawImage(canvas, 0, 0, c.width, c.height);
+  return c;
+}
+
+/* ---------- tracker semplice ---------- */
+class Tracker {
+  constructor(maxGap) { this.tracks = []; this.next = 1; this.maxGap = maxGap; }
+  update(dets, t, frameCanvas, keep) {
+    const active = this.tracks.filter((tr) => t - tr.lastT <= this.maxGap);
+    const pairs = [];
+    dets.forEach((d, i) => active.forEach((tr) => {
+      const cx = (d.x1 + d.x2) / 2, cy = (d.y1 + d.y2) / 2;
+      const size = Math.max(d.x2 - d.x1, d.y2 - d.y1, tr.size);
+      const cost = Math.hypot(cx - tr.cx, cy - tr.cy) / size;
+      if (cost < 1.0 && d.label === tr.label) pairs.push({ i, tr, cost });
+    }));
+    pairs.sort((a, b) => a.cost - b.cost);
+    const usedD = new Set(), usedT = new Set();
+    const assign = new Map();
+    for (const p of pairs) {
+      if (usedD.has(p.i) || usedT.has(p.tr.id)) continue;
+      usedD.add(p.i); usedT.add(p.tr.id); assign.set(p.i, p.tr);
+    }
+    dets.forEach((d, i) => {
+      let tr = assign.get(i);
+      if (!tr) {
+        tr = { id: this.next++, label: d.label, tStart: t, tEnd: t, n: 0, crops: [], cx: 0, cy: 0, size: 0, lastT: t };
+        this.tracks.push(tr);
+      }
+      tr.cx = (d.x1 + d.x2) / 2; tr.cy = (d.y1 + d.y2) / 2;
+      tr.size = Math.max(d.x2 - d.x1, d.y2 - d.y1);
+      tr.lastT = t; tr.tEnd = t; tr.n++;
+      const w = Math.round(d.x2 - d.x1), h = Math.round(d.y2 - d.y1);
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      c.getContext("2d").drawImage(frameCanvas, Math.round(d.x1), Math.round(d.y1), w, h, 0, 0, w, h);
+      tr.crops.push({ q: quality(c), c, t });
+      if (tr.crops.length > keep) { tr.crops.sort((a, b) => b.q - a.q); tr.crops.length = keep; }
+    });
+  }
+}
+
+/* ---------- modelli ---------- */
+async function loadModels(useGpu) {
+  if (detector && classifier && loadedGpu === useGpu) return;
+  const cb = (p) => {
+    if (p.status === "progress") setStatus(`Scarico modello ${p.file || ""} ${Math.round(p.progress || 0)}%`);
+  };
+  const device = useGpu && navigator.gpu ? "webgpu" : "wasm";
+  setStatus("Carico il modello di rilevamento…");
+  detector = await pipeline("object-detection", "Xenova/yolos-tiny", { device, progress_callback: cb });
+  setStatus("Carico il modello di confronto (CLIP)…");
+  classifier = await pipeline("zero-shot-image-classification", "Xenova/clip-vit-base-patch32",
+    { device, progress_callback: cb });
+  loadedGpu = useGpu;
+}
+
+function seek(v, t) {
+  return new Promise((res) => {
+    const h = () => { v.removeEventListener("seeked", h); res(); };
+    v.addEventListener("seeked", h);
+    v.currentTime = t;
+  });
+}
+const pad = (n) => String(n).padStart(2, "0");
+function fmtTime(t, start) {
+  if (start) {
+    const d = new Date(start.getTime() + t * 1000);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+  const s = Math.floor(t);
+  return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+}
+
+/* ---------- analisi ---------- */
+async function run() {
+  const file = $("file").files[0];
+  if (!file) return;
+  stopFlag = false;
+  $("go").disabled = true; $("stop").disabled = false; $("out").hidden = true;
+  try {
+    const v = $("vid");
+    const interval = Math.max(0.1, parseFloat($("interval").value) || 0.5);
+    const thr = parseFloat($("thr").value) || 0.3;
+    const minSize = parseInt($("minsize").value) || 24;
+    const minFrames = parseInt($("minframes").value) || 2;
+    const roiTop = (parseFloat($("roitop").value) || 0) / 100;
+    const maxRes = parseInt($("maxres").value) || 960;
+    const top = parseInt($("top").value) || 20;
+    const color = $("color").value;
+    const useColor = $("usecolor").checked && !!color;
+    const custom = $("custom").value.trim();
+    const query = custom || `a ${color ? color + " " : ""}${$("type").value}`;
+    const startVal = $("start").value;
+    const start = startVal ? new Date(startVal) : null;
+
+    await loadModels($("gpu").checked);
+
+    if (!isFinite(v.duration)) await new Promise((r) => v.addEventListener("loadedmetadata", r, { once: true }));
+    const scale = Math.min(1, maxRes / v.videoWidth);
+    const W = Math.round(v.videoWidth * scale), H = Math.round(v.videoHeight * scale);
+    const frame = document.createElement("canvas"); frame.width = W; frame.height = H;
+    const fx = frame.getContext("2d", { willReadFrequently: true });
+
+    const tracker = new Tracker(Math.max(interval * 4, 2));
+    const total = Math.max(1, Math.floor(v.duration / interval));
+    $("bar").hidden = false; $("bar").max = total; $("bar").value = 0;
+
+    let k = 0;
+    for (let t = 0; t < v.duration && !stopFlag; t += interval, k++) {
+      await seek(v, t);
+      fx.drawImage(v, 0, 0, W, H);
+      const out = await detector(frame.toDataURL("image/jpeg", 0.9), { threshold: thr });
+      const dets = [];
+      for (const o of out) {
+        if (!VEHICLES.has(o.label)) continue;
+        const b = o.box;
+        const x1 = Math.max(0, b.xmin), y1 = Math.max(0, b.ymin);
+        const x2 = Math.min(W, b.xmax), y2 = Math.min(H, b.ymax);
+        if (x2 - x1 < minSize * scale || y2 - y1 < minSize * scale) continue;
+        if (y2 < H * roiTop) continue;
+        dets.push({ x1, y1, x2, y2, label: o.label });
+      }
+      tracker.update(dets, t, frame, 12);
+      $("bar").value = k + 1;
+      setStatus(`Analizzo il video… ${fmtTime(t)} di ${fmtTime(v.duration)} · ${tracker.tracks.length} veicoli tracciati`);
+    }
+
+    const cands = tracker.tracks.filter((tr) => tr.n >= minFrames);
+    const labels = [query, ...NEGATIVES];
+    const rows = [];
+    let i = 0;
+    for (const tr of cands) {
+      setStatus(`Confronto con “${query}”… ${++i}/${cands.length}`);
+      const best = tr.crops.sort((a, b) => b.q - a.q).slice(0, 8);
+      let sum = 0;
+      const colors = [];
+      for (const b of best) {
+        const res = await classifier(prepared(b.c).toDataURL("image/jpeg", 0.9), labels,
+          { hypothesis_template: "a photo of {}." });
+        const m = res.find((r) => r.label === query);
+        sum += m ? m.score : 0;
+        colors.push(classifyColor(b.c));
+      }
+      const clip = sum / best.length;
+      const dom = colors.sort((a, b) => colors.filter((x) => x === b).length - colors.filter((x) => x === a).length)[0];
+      const frac = useColor ? colors.filter((c) => c === color).length / colors.length : 1;
+      rows.push({
+        id: tr.id, cls: tr.label, clip, color: dom, frac,
+        score: useColor ? clip * (0.4 + 0.6 * frac) : clip,
+        tStart: tr.tStart, tEnd: tr.tEnd, n: tr.n, best,
+      });
+    }
+    rows.sort((a, b) => b.score - a.score);
+    lastRows = rows.slice(0, top).map((r) => ({ ...r, tsStart: fmtTime(r.tStart, start), tsEnd: fmtTime(r.tEnd, start) }));
+
+    let hash = "non calcolata";
+    if ($("dohash").checked) {
+      try {
+        setStatus("Calcolo l’impronta SHA-256 del video…");
+        const buf = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+        hash = [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, "0")).join("");
+      } catch (e) { hash = "non disponibile (file troppo grande?)"; }
+    }
+    render(lastRows, { query, file: file.name, hash, stopped: stopFlag });
+    setStatus(stopFlag ? "Analisi interrotta: risultati parziali." : "Analisi completata.");
+  } catch (e) {
+    console.error(e);
+    setStatus("Errore: " + (e && e.message ? e.message : e));
+  } finally {
+    $("go").disabled = false; $("stop").disabled = true; $("bar").hidden = true;
+  }
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+function render(rows, meta) {
+  $("out").hidden = false;
+  $("summary").innerHTML = `Ricerca: <b>${esc(meta.query)}</b> · file: ${esc(meta.file)}<br>SHA-256: <code>${esc(meta.hash)}</code>` +
+    (meta.stopped ? "<br><b>Analisi interrotta: elenco parziale.</b>" : "");
+  $("cards").innerHTML = rows.length ? "" : "<p>Nessun candidato trovato. Prova ad abbassare la soglia di rilevamento o il lato minimo.</p>";
+  rows.forEach((r, idx) => {
+    const imgs = r.best.slice(0, 4).map((b) => `<img alt="ritaglio" src="${prepared(b.c, 220).toDataURL("image/jpeg", 0.88)}">`).join("");
+    const div = document.createElement("div");
+    div.className = "card";
+    div.innerHTML = `<div class="imgs">${imgs}</div><div class="meta"><b>#${idx + 1}</b> traccia ${r.id} · ${esc(r.cls)}<br>` +
+      `punteggio <b>${r.score.toFixed(3)}</b> (CLIP ${r.clip.toFixed(3)})<br>colore: ${esc(r.color)} (coerenza ${Math.round(r.frac * 100)}%)<br>` +
+      `${esc(r.tsStart)} → ${esc(r.tsEnd)} · ${r.n} fotogrammi</div>`;
+    $("cards").appendChild(div);
+  });
+}
+
+function downloadCsv() {
+  const head = "rank,track_id,class,score,clip_score,color,color_match,t_start,t_end,frames\n";
+  const body = lastRows.map((r, i) =>
+    [i + 1, r.id, r.cls, r.score.toFixed(4), r.clip.toFixed(4), r.color, r.frac.toFixed(2), r.tsStart, r.tsEnd, r.n].join(",")).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([head + body], { type: "text/csv" }));
+  a.download = "candidati.csv";
+  a.click();
+}
+</script>
+</body>
+</html>
